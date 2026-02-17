@@ -1,154 +1,163 @@
-# Spring Boot Hello World with MySQL
+# URL Shortener - Spring Boot Application
 
-A simple Spring Boot web application with MySQL database integration, ready for development and deployment.
+A URL shortener service built with Spring Boot that provides URL shortening capabilities, click tracking, fraud validation, and seller rewards.
+
+## System Requirements
+
+- Java 17 or higher
+- Maven 3.6.0 or higher
+- MySQL 8.0
 
 ## Features
 
-- Spring Boot 3.2.0 with Java 17
-- REST API endpoint returning "Hello World!"
-- MySQL 8.0 database via Docker
-- JPA/Hibernate integration
-- Ready for Git version control
+- **URL Shortening**: Creates short, unique URLs from long URLs
+- **Idempotent Creation**: Same target URL always returns the same short URL
+- **Click Tracking**: Records clicks on shortened URLs
+- **Fraud Validation**: Validates clicks with 50% pass rate (simulated)
+- **Seller Rewards**: Rewards $0.05 to sellers on successful fraud validation
+- **Stats Reporting**: Returns a paginated list of links with monthly earnings breakdown
+- **Concurrency Handling**: Protects against race conditions and lost updates
 
-## Prerequisites
+## Database Schema
 
-- Java 17 or higher
-- Maven 3.6 or higher
-- Docker and Docker Compose
-- Git (for version control)
+The application uses the following entities:
+- **Link**: Stores short codes and target URLs
+- **Seller**: Represents users who create shortened links
+- **SellerWallet**: Manages seller balances with concurrency protection
+- **ClickEvent**: Tracks clicks and fraud validation status
+- **MonthlyEarnings**: Aggregates earnings data by month
+- **RewardTransaction**: Records rewards for idempotency
+- **FraudValidationEvent**: Manages asynchronous fraud validation processing
 
-## Quick Start
+## API Endpoints
 
-### 1. Start MySQL Database
+### POST /links
+Creates a short URL from a target URL.
 
-```bash
-docker-compose up -d
+#### Request
+```json
+{
+  "targetUrl": "https://www.example.com/very/long/url/that/needs/shortening",
+  "sellerId": 1
+}
 ```
 
-This will start a MySQL container with:
-- Database: `helloworld_db`
-- Username: `root`
-- Password: `rootpassword`
-- Port: `3306`
-
-### 2. Run the Spring Boot Application
-
-```bash
-mvn spring-boot:run
+#### Response
+```json
+{
+  "shortCode": "Ab12Cd",
+  "shortUrl": "http://localhost:8080/Ab12Cd",
+  "targetUrl": "https://www.example.com/very/long/url/that/needs/shortening",
+  "createdAt": "2023-12-01T12:34:56",
+  "existing": false
+}
 ```
 
-The application will start on `http://localhost:8080`
+### GET /{shortCode}
+Redirects to the target URL. Triggers an asynchronous fraud validation that rewards the seller with $0.05 if validation passes.
 
-### 3. Test the Endpoints
-
-- **Root endpoint**: `http://localhost:8080/`
-- **Hello World endpoint**: `http://localhost:8080/hello`
-
-You can test with curl:
-
-```bash
-curl http://localhost:8080/hello
-# Returns: Hello World!
-```
+### GET /stats
+Returns a paginated list of generated links with click and earnings data.
 
 ## Project Structure
 
 ```
-.
-├── pom.xml                          # Maven configuration
-├── docker-compose.yml               # MySQL Docker configuration
-├── README.md                        # This file
-├── .gitignore                       # Git ignore file
-└── src/
-    ├── main/
-    │   ├── java/
-    │   │   └── com/example/springboothelloworld/
-    │   │       ├── SpringBootHelloWorldApplication.java  # Main application class
-    │   │       └── controller/
-    │   │           └── HelloController.java              # REST controller
-    │   └── resources/
-    │       └── application.properties   # Application configuration
-    └── test/
-        └── java/
-            └── com/example/springboothelloworld/
-                └── SpringBootHelloWorldApplicationTests.java
+com.example.urlshortener/
+├── controller/
+│   ├── LinkController.java - Creates short links
+│   ├── RedirectController.java - Handles redirects
+│   └── StatsController.java - Provides statistics (coming soon)
+├── service/
+│   ├── LinkService.java - Link operations interface
+│   ├── impl/
+│   │   └── LinkServiceImpl.java - Implementation with idempotency
+│   └── async/
+│       └── FraudValidationService.java (coming soon)
+├── repository/
+│   ├── LinkRepository.java
+│   ├── SellerRepository.java
+│   ├── SellerWalletRepository.java
+│   └── RewardTransactionRepository.java
+├── model/
+│   ├── entity/
+│   │   ├── Link.java
+│   │   ├── ClickEvent.java
+│   │   ├── Seller.java
+│   │   ├── SellerWallet.java
+│   │   ├── MonthlyEarnings.java
+│   │   ├── RewardTransaction.java
+│   │   └── FraudValidationEvent.java
+│   └── dto/
+│       ├── LinkCreationRequest.java
+│       └── LinkCreationResponse.java
+├── exception/
+│   ├── ResourceNotFoundException.java
+│   ├── ShortCodeGenerationException.java
+│   └── GlobalExceptionHandler.java
+├── config/
+│   ├── AppConfig.java - Application configuration
+│   └── AsyncConfig.java - Async processing configuration
+└── util/
+    └── ShortCodeGenerator.java - Generates short URL codes
 ```
 
-## Database Configuration
+## Setting Up the Application
 
-The application is configured to connect to MySQL with the following settings:
+1. Create the database:
+```sql
+CREATE DATABASE url_shortener_db;
+```
 
+2. Configure application.properties with your database credentials:
 ```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/helloworld_db
-spring.datasource.username=root
-spring.datasource.password=rootpassword
+spring.datasource.url=jdbc:mysql://localhost:3306/url_shortener_db
+spring.datasource.username=your_username
+spring.datasource.password=your_password
 ```
 
-You can modify these settings in `src/main/resources/application.properties`.
-
-## Development
-
-### Build the Project
-
+3. Build the application:
 ```bash
-mvn clean install
+mvn clean package
 ```
 
-### Run Tests
-
+4. Run the application:
 ```bash
-mvn test
+java -jar target/spring-boot-hello-world-0.0.1-SNAPSHOT.jar
 ```
 
-### Package the Application
+## Testing the Application
 
+Before testing the API endpoints, you need to create a seller in the database:
+
+```sql
+-- Connect to your database
+mysql -u root -p url_shortener_db
+
+-- Create a seller
+INSERT INTO sellers (name, email, created_at) VALUES ('Test Seller', 'seller@example.com', NOW());
+```
+
+### Testing with curl
+
+1. Create a shortened URL:
 ```bash
-mvn package
+curl -X POST http://localhost:8080/links \
+  -H "Content-Type: application/json" \
+  -d '{"targetUrl": "https://www.example.com/very/long/url", "sellerId": 1}'
 ```
 
-This will create a JAR file in the `target` directory.
+2. Use the short URL in a browser to test redirection.
 
-### Stop MySQL Container
+3. Test idempotency by repeating the same request - you should get the same short code back.
 
-```bash
-docker-compose down
-```
+## Concurrency Handling
 
-### Remove MySQL Data (if needed)
+The application implements several strategies to handle concurrency:
 
-```bash
-docker-compose down -v
-```
-
-## Git Setup
-
-1. Initialize Git repository:
-```bash
-git init
-```
-
-2. Add remote repository:
-```bash
-git remote add origin <your-repository-url>
-```
-
-3. Add files and commit:
-```bash
-git add .
-git commit -m "Initial commit: Spring Boot Hello World with MySQL"
-```
-
-4. Push to remote:
-```bash
-git push -u origin main
-```
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/` | Returns application status message |
-| GET | `/hello` | Returns "Hello World!" message |
+1. **Optimistic Locking**: Uses @Version field for wallet updates
+2. **Transaction Isolation**: Uses SERIALIZABLE isolation level for financial operations
+3. **Retry Mechanism**: Implements exponential backoff for conflict resolution
+4. **Idempotency Keys**: Prevents duplicate processing of rewards
 
 ## Technologies Used
 
@@ -156,10 +165,7 @@ git push -u origin main
 - **Spring Web** - REST API framework
 - **Spring Data JPA** - Database ORM
 - **MySQL 8.0** - Database
-- **Docker** - Containerization
+- **Docker** - Containerization (optional)
 - **Maven** - Build tool
 - **Java 17** - Programming language
-
-## License
-
-This project is open source and available under the [MIT License](LICENSE).
+- **Hibernate Validator** - Request validation

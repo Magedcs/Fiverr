@@ -3,13 +3,13 @@ version: '3.8'
 services:
   mysql:
     image: mysql:8.0
-    container_name: mysql-helloworld
+    container_name: mysql-urlshortener
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: helloworld_db
-      MYSQL_USER: helloworld_user
-      MYSQL_PASSWORD: helloworld_password
+      MYSQL_DATABASE: url_shortener_db
+      MYSQL_USER: urlshortener_user
+      MYSQL_PASSWORD: urlshortener_password
     ports:
       - "3306:3306"
     volumes:

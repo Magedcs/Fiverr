@@ -1,0 +1,215 @@
+# URL Shortener Implementation Manifest
+
+## Features Implemented (Working)
+
+1. **POST /links:**
+   - Accepts target URL and seller ID ✓
+   - Returns a unique short URL ✓
+   - Idempotent - same target URL always returns the same short URL for a seller ✓
+   - Proper validation of URLs ✓
+
+2. **GET /{short_code}:**
+   - Instantly redirects (302) to the target URL ✓
+   - Triggers asynchronous fraud validation ✓
+   - Simulates 500ms delay for validation ✓
+   - Implements 50% pass rate for validation ✓
+   - On successful validation, rewards seller with $0.05 ✓
+
+3. **GET /stats:**
+   - Returns globally paginated list of generated links ✓
+   - Includes total clicks for each link ✓
+   - Includes total earnings for each link ✓
+   - Provides monthly breakdown of earnings in YYYY-MM format ✓
+   - Offers sorting by various fields ✓
+
+4. **Concurrency Handling:**
+   - Uses optimistic locking (@Version) for wallet updates ✓
+   - Implements retry mechanism with exponential backoff ✓
+   - Uses SERIALIZABLE transaction isolation for financial operations ✓
+   - Records validation with idempotency keys to prevent duplicate rewards ✓
+
+## Missing Features
+
+1. **Tests:**
+   - No unit tests for service classes
+   - No integration tests for API endpoints
+   - No concurrency tests to verify thread safety
+   - No performance tests for database queries
+
+## Database Justification
+
+### Why MySQL?
+
+1. **Transactional Support:**
+   - ACID compliance necessary for financial operations
+   - Support for transaction isolation levels (SERIALIZABLE used for wallet updates)
+   - Optimistic locking support via @Version
+
+2. **Relational Model Fit:**
+   - Strong relationships between entities (e.g., Link → ClickEvent, Seller → SellerWallet)
+   - Complex queries for statistics and reporting
+   - Referential integrity via foreign keys
+
+3. **Indexing Capabilities:**
+   - Custom indexes for query optimization
+   - Composite indexes for multi-column queries
+   - Unique constraints for idempotency
+
+4. **Scaling Considerations:**
+   - Read replicas can be added for scaling reads
+   - Master-slave replication for high availability
+   - Connection pooling via HikariCP
+
+### Schema Design Decisions:
+
+- **Denormalization:** Used for performance in Link entity (totalClicks, totalEarnings)
+- **Normalization:** Monthly earnings stored separately to avoid large tables
+- **Idempotency:** RewardTransaction table specifically for tracking processed rewards
+
+## Design Trade-offs
+
+1. **Async Processing vs. Response Time:**
+   - **Decision:** Immediate 302 redirect with async fraud validation
+   - **Trade-off:** Better user experience but slight delay in reward processing
+   - **Alternative:** Process validation synchronously but would increase latency
+
+2. **Optimistic vs. Pessimistic Locking:**
+   - **Decision:** Optimistic locking with retry mechanism
+   - **Trade-off:** Better performance under low contention but needs retry logic
+   - **Alternative:** Pessimistic locking would avoid retries but reduce concurrency
+
+3. **Two-Step Query for Stats:**
+   - **Decision:** Fetch IDs first, then full entities
+   - **Trade-off:** Extra query but more efficient memory usage
+   - **Alternative:** Single query with joins but higher memory consumption
+
+
+## Future Improvements
+
+1. **Caching Layer:**
+   - Redis for caching short URL lookups and frequent statistics
+   - Cache invalidation on updates
+
+2. **Scaling Strategy:**
+   - Sharding by seller ID for database scaling
+   - Read replicas for stats queries
+   - Distributed task queue for fraud validation
+
+3. **Observability:**
+   - Prometheus metrics for click tracking and API performance
+   - Distributed tracing for async operations
+
+4. **Security:**
+   - Rate limiting per seller
+   - API key authentication
+   - Input sanitization and validation
+
+
+## Thoughts and AI-PROMPTS
+
+thoughts and pinpoints (me):
+- some kind of a Url sortener.
+- must be Idempotency for credits so the same click isn't counted twice thus providing double the money.
+- GET /:short_code fraud validation takes 500ms! not good for api performance and latency, how to overpass that while maintaining credibility? => let the api redirect instantly and the fraud validation and db updates for credits by async.
+- GET /stats must be paginated!
+- some sort of rate limiting should be applied to prevent excessive clicks.
+- thorough Error handling and logs.
+- concurrency on updating credits
+
+prompts:
+1 - {Act as a Senior Java Spring Boot Engineer. I am building a URL Shortener for a Fiverr interview assignment. I need to plan the architecture, domain models, and package structure before writing the implementation.
+
+System Requirements:
+
+POST /links: Accepts a target URL, returns a unique short URL. Must be idempotent (same target URL always returns the existing short URL).
+
+GET /{short_code}: Instantly redirects (302) to the target URL. Triggers an asynchronous fraud validation (simulating a 500ms delay with a 50% pass rate). If passed, the seller is rewarded $0.05.
+
+GET /stats: Returns a globally paginated list of generated links, aggregating total clicks, total earnings, and a monthly breakdown of earnings (for each link).
+
+Constraints:
+
+Framework: Java Spring Boot (Data JPA, Web, Validation).
+
+Design: Clean modular structure (Controller, Service, Repository patterns).
+
+Resiliency: Safe concurrent wallet updates (prevent lost updates on the $0.05 reward) and handling of race conditions on link creation.
+
+Action: Please generate the Entity-Relationship Diagram (ERD) description, define the JPA Entities (Link, ClickEvent, SellerWallet), and outline the folder/package structure. Do not implement the services or controllers yet. Wait for my approval." }
+
+2- {
+Let's begin the implementation phase, starting bottom-up with the Persistence Layer.
+
+Task: Create the JPA Entities and Spring Data Repositories for the URL Shortener.
+
+Critical Design Requirements:
+
+Idempotency for Link: The target_url must be indexed/unique to satisfy the requirement that multiple requests for the same URL return the existing record.
+
+Concurrency for SellerWallet: Use a @Version column (Optimistic Locking). This is critical because if 100 social media clicks happen simultaneously, we cannot afford 'lost updates' on the seller's balance.
+
+Precision for Earnings: Use Long (representing cents, so 5 = $0.05) or BigDecimal. Never use Double or Float for financial data.
+
+Scalable Querying for /stats: In the ClickEvent entity, ensure there is an index on link_id and created_at. This will be the backbone of the 'Monthly Breakdown' pagination later.
+
+
+I looked at the plan and noticed those design choices are considered, go ahead and implement step by step
+}
+
+3- {
+Let's implement the LinkController and LinkService for the POST /links endpoint.
+
+Requirements:
+
+Validate the incoming URL format.
+
+Check if the URL already exists. If so, return the existing short code.
+
+If new, generate a short, URL-safe code (e.g., Base62 encoding).
+
+Edge Case: Handle the race condition where two concurrent requests try to shorten the same URL simultaneously. Use database unique constraints and catch DataIntegrityViolationException to retry or fetch the newly created record.
+
+Please write the code for this flow, including proper exception handling and DTOs
+}
+
+
+4 - {
+Now, implement the redirection endpoint and the fraud/reward logic.
+
+Requirements:
+
+Look up the original URL via the short code. If not found, throw a 404.
+
+Immediately return a RedirectView or 302 response to the user.
+
+Fire an asynchronous event (using Spring's @Async or ApplicationEventPublisher) to process the click.
+
+The Async Task: Simulate the 500ms delay. Generate a random boolean (50% true/false).
+
+If true, increment the total_clicks on the link, log the click, and add $0.05 (use BigDecimal or store as 5 cents in Integer) to the Seller's wallet.
+
+Ensure the wallet update is thread-safe using @Transactional with appropriate isolation or optimistic locking (@Version).
+
+Write the controller, the async service method, and the transactional update logic.
+}
+
+5 - {
+Finally, let's build the GET /stats endpoint for global analytics.
+
+Requirements:
+
+The endpoint must accept page and size parameters and return a Page<StatsResponseDTO>.
+
+For each link, return: the original URL, short code, total clicks, total earnings, and a monthly_breakdown.
+
+The monthly_breakdown should be a list/map of { month: 'YYYY-MM', earnings: amount }.
+
+Performance: Avoid the N+1 query problem. Use JPQL, a native query, or Spring Data interface projections to group the click events by month efficiently at the database level rather than fetching all clicks into memory.
+
+Please write the Repository query interfaces and the Service logic to map this to the paginated DTO.
+}
+
+6 - {
+
+}
+
