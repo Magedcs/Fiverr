@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mysql-helloworld
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: helloworld_db
+      MYSQL_USER: helloworld_user
+      MYSQL_PASSWORD: helloworld_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - spring-boot-network
+
+volumes:
+  mysql_data:
+
+networks:
+  spring-boot-network:
+    driver: bridge
